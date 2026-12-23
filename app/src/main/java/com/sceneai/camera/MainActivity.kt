@@ -1,11 +1,20 @@
 package com.sceneai.camera
 
 import android.Manifest
+import android.content.ContentValues
 import android.content.pm.PackageManager
-import android.util.Log
-import androidx.activity.compose.setContent 
+import android.os.Bundle
+import android.provider.MediaStore
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -15,19 +24,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
 import androidx.lifecycle.LifecycleOwner
 
-class MainActivity : androidx.activity.ComponentActivity() {
-
-    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         setContent {
@@ -38,7 +43,7 @@ class MainActivity : androidx.activity.ComponentActivity() {
 
 @Composable
 fun SceneAiApp() {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
 
     var cameraPermission by remember {
         mutableStateOf(
@@ -47,6 +52,18 @@ fun SceneAiApp() {
                 Manifest.permission.CAMERA
             ) == PackageManager.PERMISSION_GRANTED
         )
+    }
+
+    var imageCapture by remember {
+        mutableStateOf<ImageCapture?>(null)
+    }
+
+    var cameraReady by remember {
+        mutableStateOf(false)
+    }
+
+    var message by remember {
+        mutableStateOf("Ready")
     }
 
     val permissionLauncher =
@@ -69,7 +86,11 @@ fun SceneAiApp() {
     ) {
         if (cameraPermission) {
             CameraPreview(
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                onImageCaptureReady = {
+                    imageCapture = it
+                    cameraReady = true
+                }
             )
         } else {
             Column(
@@ -97,18 +118,20 @@ fun SceneAiApp() {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(24.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-
-            Column {
+            Column(
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Text(
-                    text = "SceneAi",
+                    "SceneAi",
                     color = Color.White,
                     fontSize = 30.sp
                 )
 
                 Text(
-                    text = "CAPTURE THE MOMENT",
+                    "CAPTURE THE MOMENT",
                     color = Color.LightGray,
                     fontSize = 11.sp,
                     letterSpacing = 3.sp
@@ -119,7 +142,15 @@ fun SceneAiApp() {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "AUTO  •  FILM  •  PORTRAIT",
+                    message,
+                    color = Color.White,
+                    fontSize = 13.sp
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Text(
+                    "AUTO  •  FILM  •  PORTRAIT",
                     color = Color.White,
                     fontSize = 12.sp
                 )
@@ -128,23 +159,71 @@ fun SceneAiApp() {
 
                 Box(
                     modifier = Modifier
-                        .size(76.dp)
+                        .size(82.dp)
                         .border(
-                            width = 4.dp,
-                            color = Color.White,
-                            shape = CircleShape
-                        )
-                        .padding(7.dp)
-                        .background(
+                            4.dp,
                             Color.White,
                             CircleShape
                         )
-                )
+                        .padding(7.dp)
+                        .background(Color.White, CircleShape)
+                ) {
+                    androidx.compose.foundation.clickable(
+                        enabled = cameraReady && imageCapture != null
+                    ) {
+                        val capture = imageCapture ?: return@clickable
+
+                        message = "Capturing..."
+
+                        val name = "SceneAi_" +
+                            System.currentTimeMillis() + ".jpg"
+
+                        val contentValues = ContentValues().apply {
+                            put(
+                                MediaStore.MediaColumns.DISPLAY_NAME,
+                                name
+                            )
+                            put(
+                                MediaStore.MediaColumns.MIME_TYPE,
+                                "image/jpeg"
+                            )
+                            put(
+                                MediaStore.Images.Media.RELATIVE_PATH,
+                                "Pictures/SceneAi"
+                            )
+                        }
+
+                        val outputOptions =
+                            ImageCapture.OutputFileOptions.Builder(
+                                context.contentResolver,
+                                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                contentValues
+                            ).build()
+
+                        capture.takePicture(
+                            outputOptions,
+                            ContextCompat.getMainExecutor(context),
+                            object : ImageCapture.OnImageSavedCallback {
+                                override fun onImageSaved(
+                                    output: ImageCapture.OutputFileResults
+                                ) {
+                                    message = "Photo saved! ✓"
+                                }
+
+                                override fun onError(
+                                    exception: ImageCaptureException
+                                ) {
+                                    message = "Capture failed"
+                                }
+                            }
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(20.dp))
 
                 Text(
-                    text = "YOUR WORLD. YOUR FRAME.",
+                    "YOUR WORLD. YOUR FRAME.",
                     color = Color.White,
                     fontSize = 10.sp,
                     letterSpacing = 2.sp
@@ -155,13 +234,16 @@ fun SceneAiApp() {
 }
 
 @Composable
-fun CameraPreview(modifier: Modifier = Modifier) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+fun CameraPreview(
+    modifier: Modifier = Modifier,
+    onImageCaptureReady: (ImageCapture) -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = context as LifecycleOwner
 
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
-
             val previewView = PreviewView(ctx).apply {
                 scaleType = PreviewView.ScaleType.FILL_CENTER
             }
@@ -170,10 +252,8 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                 ProcessCameraProvider.getInstance(ctx)
 
             cameraProviderFuture.addListener({
-
                 try {
-                    val cameraProvider =
-                        cameraProviderFuture.get()
+                    val cameraProvider = cameraProviderFuture.get()
 
                     val preview = Preview.Builder()
                         .build()
@@ -182,22 +262,30 @@ fun CameraPreview(modifier: Modifier = Modifier) {
                                 previewView.surfaceProvider
                         }
 
+                    val capture = ImageCapture.Builder()
+                        .setCaptureMode(
+                            ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
+                        )
+                        .build()
+
                     cameraProvider.unbindAll()
 
                     cameraProvider.bindToLifecycle(
-                        context as LifecycleOwner,
+                        lifecycleOwner,
                         CameraSelector.DEFAULT_BACK_CAMERA,
-                        preview
+                        preview,
+                        capture
                     )
 
+                    onImageCaptureReady(capture)
+
                 } catch (exception: Exception) {
-                    Log.e(
+                    android.util.Log.e(
                         "SceneAi",
                         "Camera initialization failed",
                         exception
                     )
                 }
-
             }, ContextCompat.getMainExecutor(ctx))
 
             previewView
