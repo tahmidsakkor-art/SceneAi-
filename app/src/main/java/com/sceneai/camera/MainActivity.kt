@@ -81,9 +81,56 @@ fun SceneAiApp() {
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
+    modifier = Modifier
+        .size(82.dp)
+        .border(4.dp, Color.White, CircleShape)
+        .padding(7.dp)
+        .background(Color.White, CircleShape)
+        .clickable(
+            enabled = cameraReady && imageCapture != null
+        ) {
+            val capture = imageCapture ?: return@clickable
+
+            message = "Capturing..."
+
+            val name = "SceneAi_" +
+                System.currentTimeMillis() + ".jpg"
+
+            val contentValues = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    "Pictures/SceneAi"
+                )
+            }
+
+            val outputOptions =
+                ImageCapture.OutputFileOptions.Builder(
+                    context.contentResolver,
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    contentValues
+                ).build()
+
+            capture.takePicture(
+                outputOptions,
+                ContextCompat.getMainExecutor(context),
+                object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(
+                        output: ImageCapture.OutputFileResults
+                    ) {
+                        message = "Photo saved! ✓"
+                    }
+
+                    override fun onError(
+                        exception: ImageCaptureException
+                    ) {
+                        message = "Capture failed"
+                    }
+                }
+            )
+        }
+)
     ) {
         if (cameraPermission) {
             CameraPreview(
