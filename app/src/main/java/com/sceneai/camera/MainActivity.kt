@@ -1,4 +1,3 @@
-
 package com.sceneai.camera
 
 import android.Manifest
